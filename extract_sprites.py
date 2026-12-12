@@ -1,53 +1,108 @@
-"""Slices the sprite sheet into transparent per-frame PNGs (dev tool; frames are already shipped in cat_assets/)."""
-import numpy as np, json, sys, os, glob
+"""Slices the 10x8 cat sprite sheet (flat grey background) into transparent per-frame PNGs.
+
+Dev tool only - the frames are already shipped in cat_assets/.
+Usage:  python extract_sprites.py sprite_sheet.webp
+Rows (top to bottom): idle, walk, run, sit, sleep, jump, play, stretch. All side-on frames face right.
+"""
+import glob
+import json
+import os
+import sys
+
+import numpy as np
 from PIL import Image
 from scipy import ndimage as ndi
-src = sys.argv[1] if len(sys.argv)>1 else '../generated_image_1797069053_0.png'
-im = Image.open(src).convert('RGB'); a = np.asarray(im).astype(float); rgb=np.asarray(im)
-H,W,_ = a.shape
-bg = np.median(a[:, 560:3500].reshape(-1,3)[::97],axis=0)
-near = (np.abs(a-bg).max(axis=2)<28)
-loc = np.zeros_like(a)
-for c in range(3):
-    num = ndi.gaussian_filter(a[...,c]*near,60); den = ndi.gaussian_filter(near.astype(float),60)+1e-6
-    loc[...,c]=num/den
-fg = np.abs(a-loc).max(axis=2)>34
-fg = ndi.binary_opening(fg,iterations=1)
-fg[:, :300] = False; fg[1770:, :400]=False
-names=['idle','walk','run','sit','sleep','jump','play','stretch']
-counts=[6,6,6,5,5,4,6,4]
-label_y=[160,455,728,1023,1300,1560,1900,2170]
-lab,k=ndi.label(ndi.binary_dilation(fg,iterations=7))
-objs=ndi.find_objects(lab)
-comps=[]
-for i,sl in enumerate(objs):
-    area=int((fg[sl]&(lab[sl]==i+1)).sum())
-    if area<150 or (sl[1].start+sl[1].stop)/2<420: continue
-    cy=(sl[0].start+sl[0].stop)/2; cx=(sl[1].start+sl[1].stop)/2
-    comps.append(dict(i=i+1,sl=sl,area=area,cy=cy,cx=cx,row=int(np.argmin([abs(cy-y) for y in label_y]))))
-rows={n:[] for n in range(8)}
-for c in comps: rows[c['row']].append(c)
-frames={}
-for r in range(8):
-    cs=sorted(rows[r],key=lambda c:c['cx'])
-    big=[c for c in cs if c['area']>6000]; small=[c for c in cs if c['area']<=6000]
-    print(names[r],'big',len(big),'small',len(small),'expected',counts[r],[c['area'] for c in cs])
-    frames[r]=(big,small)
-os.makedirs('cat_assets',exist_ok=True)
-for f in glob.glob('cat_assets/*.png'): os.remove(f)
-S=0.42; meta={}
-for r in range(8):
-    big,small=frames[r]; meta[names[r]]=[]
-    for n,b in enumerate(big):
-        ids=[b['i']]
-        for s in small:  # attach mouse etc.
-            if abs(s['cx']-b['cx'])<400 and min(abs(s['cx']-c['cx']) for c in big)==abs(s['cx']-b['cx']) and s['area']>150: ids.append(s['i'])
-        mask=np.isin(lab,ids)&fg
-        ys,xs=np.where(mask); Y0,Y1,X0,X1=ys.min()-4,ys.max()+5,xs.min()-4,xs.max()+5
-        m=ndi.binary_fill_holes(ndi.binary_closing(mask[Y0:Y1,X0:X1],iterations=2))
-        m=ndi.binary_erosion(m,iterations=1)
-        al=ndi.gaussian_filter(m.astype(float),0.8)
-        rgba=np.dstack([rgb[Y0:Y1,X0:X1],(al*255).astype(np.uint8)]).astype(np.uint8)
-        g=Image.fromarray(rgba,'RGBA'); g=g.resize((max(1,int(g.width*S)),max(1,int(g.height*S))),Image.LANCZOS)
-        fn=f'{names[r]}_{n}.png'; g.save('cat_assets/'+fn); meta[names[r]].append(fn)
-json.dump(meta,open('cat_assets/frames.json','w'),indent=1)
+
+NAMES = ["idle", "walk", "run", "sit", "sleep", "jump", "play", "stretch"]
+SCALE = 1.15          # matches the on-screen size of the previous sprite set
+MIN_AREA = 400
+MIRROR = {"play_8.png"}   # the one frame on the sheet that faces left
+# frame order the app expects, per animation (indices into each sheet row). Rows not listed keep sheet order.
+#  sit:  0 side sit looking at you, 1 compact front sit (purr), 2/4/5 front sits, 3 looking away,
+#        6-8 the sit-down transition
+#  jump: 0 crouch, 1 take-off, 2 falling, 3 landed, then the remaining in-between poses
+ORDER = {"sit": [8, 3, 5, 7, 6, 4, 0, 1, 2], "jump": [0, 1, 3, 5, 2, 4, 6, 7]}
+
+src = sys.argv[1] if len(sys.argv) > 1 else "sprite_sheet.webp"
+out = sys.argv[2] if len(sys.argv) > 2 else "cat_assets"
+rgb = np.asarray(Image.open(src).convert("RGB"))
+a = rgb.astype(float)
+H, W, _ = a.shape
+
+# background: flat grey, estimated from the border
+border = np.concatenate([a[:4].reshape(-1, 3), a[-4:].reshape(-1, 3), a[:, :4].reshape(-1, 3), a[:, -4:].reshape(-1, 3)])
+bg = np.median(border, axis=0)
+diff = np.abs(a - bg).max(axis=2)
+lum = a.mean(axis=2)
+chroma = a.max(axis=2) - a.min(axis=2)
+shadow = (lum > 105) & (lum < bg.mean() - 2) & (chroma < 14)     # soft grey floor shadows under the feet
+fg = (diff > 14) & ~shadow
+fg = ndi.binary_opening(fg, iterations=1)
+
+lab, k = ndi.label(ndi.binary_dilation(fg, iterations=2))
+areas = ndi.sum(fg, lab, index=np.arange(1, k + 1))
+objs = ndi.find_objects(lab)
+big = [i + 1 for i in range(k) if areas[i] >= MIN_AREA]
+cy = {i: ndi.center_of_mass(fg & (lab == i))[0] for i in big}
+
+# rows: split the sorted vertical centres of the cats at the 7 biggest gaps (tails overlap between rows)
+order = sorted(big, key=lambda i: cy[i])
+gaps = np.diff([cy[i] for i in order])
+cuts = sorted(np.argsort(gaps)[-7:] + 1)
+row_groups = np.split(np.array(order), cuts)
+assert len(row_groups) == 8, f"expected 8 sprite rows, found {len(row_groups)}"
+
+os.makedirs(out, exist_ok=True)
+for f in glob.glob(os.path.join(out, "*.png")):
+    os.remove(f)
+
+meta, anchors = {}, {}
+for name, ids in zip(NAMES, row_groups):
+    # merge components whose column spans overlap (whiskers / detached tail tips)
+    spans = []
+    for i in ids:
+        sl = objs[i - 1]
+        spans.append([sl[1].start, sl[1].stop - 1, [i]])
+    spans.sort()
+    merged = []
+    for s in spans:
+        if merged and s[0] <= merged[-1][1] - 4:
+            merged[-1][1] = max(merged[-1][1], s[1]); merged[-1][2] += s[2]
+        else:
+            merged.append(s)
+    meta[name] = []
+    for n, (_, _, group) in enumerate(merged):
+        mask = np.isin(lab, group) & fg
+        ys, xs = np.where(mask)
+        Y0, Y1, X0, X1 = max(0, ys.min() - 3), ys.max() + 4, max(0, xs.min() - 3), xs.max() + 4
+        m = ndi.binary_fill_holes(ndi.binary_closing(mask[Y0:Y1, X0:X1], iterations=2))
+        m = ndi.binary_opening(m, iterations=1)
+        crop = a[Y0:Y1, X0:X1]
+        # edge pixels are blended with the grey backdrop: give the outer ring the colour of the
+        # nearest pixel two steps inside, so there is no light halo on dark wallpapers
+        inner = ndi.binary_erosion(m, iterations=2)
+        if inner.any():
+            _, (iy, ix) = ndi.distance_transform_edt(~inner, return_indices=True)
+            col = np.where((m & ~inner)[..., None], crop[iy, ix], crop)
+        else:
+            col = crop
+        m = ndi.binary_erosion(m, iterations=1)
+        alpha = ndi.gaussian_filter(m.astype(float), 0.7)
+        rgba = np.dstack([col, alpha * 255]).astype(np.uint8)
+        img = Image.fromarray(rgba, "RGBA")
+        img = img.resize((max(1, round(img.width * SCALE)), max(1, round(img.height * SCALE))), Image.LANCZOS)
+        fn = f"{name}_{n}.png"
+        if fn in MIRROR:
+            img = img.transpose(Image.FLIP_LEFT_RIGHT)
+        img.save(os.path.join(out, fn))
+        meta[name].append(fn)
+        # foot anchor: body centre of mass horizontally (steady between frames), lowest opaque row vertically
+        al = np.asarray(img)[..., 3] > 128
+        yy = np.where(al.any(axis=1))[0].max()
+        anchors[fn] = [int(round(np.where(al)[1].mean())), int(yy)]
+    if name in ORDER:
+        meta[name] = [meta[name][i] for i in ORDER[name]]
+    print(f"{name:8s}: {len(meta[name])} frames")
+
+json.dump(meta, open(os.path.join(out, "frames.json"), "w"), indent=1)
+json.dump(anchors, open(os.path.join(out, "anchors.json"), "w"), indent=1)

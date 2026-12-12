@@ -31,6 +31,14 @@ def resource_path(*parts):
     return os.path.join(base, *parts)
 
 
+# frame sequences (indices into the lists in cat_assets/frames.json)
+IDLE_SEQ = [0, 9, 0, 7, 6, 5, 4, 3, 2, 3, 4, 5, 6, 7]       # standing, tail swishing
+SIT_DOWN_SEQ = [6, 7, 8, 0]                                   # sit-down transition, ends on the sitting pose
+SLEEP_SEQ = [0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5] + [6, 6, 6, 7, 7, 7] * 120   # lie down, curl up, breathe
+STRETCH_SEQ = [3, 1, 2, 2, 1, 7]
+PLAY_SEQ = [0, 1, 2, 3, 4, 5, 6, 5, 4, 3, 2, 1, 0, 7, 8, 8, 7]   # paw swipes, then a pounce crouch
+
+
 # --------------------------------------------------------------------------- sprites
 class Sprites:
     """Loads every animation frame, scaled, in both facing directions, with foot anchors."""
@@ -654,7 +662,7 @@ class DesktopCat(QWidget):
         self.override = None
         r = random.uniform
         if st == "idle":
-            self.play("idle", [0, 1, 2, 3, 2, 1], fps=4)
+            self.play("idle", IDLE_SEQ, fps=4)
             self.state_dur = dur or r(2.0, 5.0)
         elif st == "walk":
             self.play("walk", fps=10)
@@ -663,16 +671,16 @@ class DesktopCat(QWidget):
             self.play("run", fps=15)
             self.state_dur = dur or r(1.5, 3.5)
         elif st == "sit":
-            self.play("sit", [0], fps=1)
+            self.play("sit", SIT_DOWN_SEQ, fps=7, loop=False)      # sit down, then hold the pose
             self.state_dur = dur or r(4.0, 11.0)
         elif st == "sleep":
-            self.play("sleep", [0, 1, 2, 3, 4, 3, 2, 1], fps=1.6)
+            self.play("sleep", SLEEP_SEQ, fps=3, loop=False)       # lie down, curl up, breathe
             self.state_dur = dur or r(30.0, 120.0)
         elif st == "stretch":
-            self.play("stretch", [0, 1, 1, 2, 3], fps=2.6, loop=False)
+            self.play("stretch", STRETCH_SEQ, fps=2.4, loop=False)
             self.state_dur = dur or 2.6
         elif st == "play":
-            self.play("play", fps=8)
+            self.play("play", PLAY_SEQ, fps=8)
             self.state_dur = dur or r(3.0, 6.5)
         elif st == "crouch":
             self.play("jump", [0], fps=1)
@@ -838,7 +846,7 @@ class DesktopCat(QWidget):
     # ---- states ------------------------------------------------------------
     def st_idle(self):
         if self.override is None and random.random() < 0.012:
-            self.glance("idle", random.choice((4, 5)), 0.18)    # blink
+            self.glance("idle", random.choice((1, 8)), 0.6)     # tail flick
         if self.state_t > self.state_dur:
             self.choose_next()
 

@@ -45,5 +45,6 @@ Settings are remembered between launches.
 ## Files
 - `desktop_cat.py`: the app
 - `cat_assets/`: animation frames cut from the sprite sheet, plus `frames.json` and `anchors.json`
-- `extract_sprites.py`: the tool that sliced the sprite sheet (only needed if you want to re-cut it)
+- `sprite_sheet.webp`: the source sprite sheet (10 columns x 8 rows: idle, walk, run, sit, sleep, jump, play, stretch)
+- `extract_sprites.py`: re-cuts the sheet into `cat_assets/` (`python extract_sprites.py sprite_sheet.webp`; needs numpy, scipy and Pillow)
 - `cat.ico`: icon
