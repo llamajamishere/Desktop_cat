@@ -32,15 +32,15 @@
   "run_7.png"
  ],
  "sit": [
+  "sit_8.png",
+  "sit_3.png",
+  "sit_5.png",
+  "sit_7.png",
+  "sit_6.png",
+  "sit_4.png",
   "sit_0.png",
   "sit_1.png",
-  "sit_2.png",
-  "sit_3.png",
-  "sit_4.png",
-  "sit_5.png",
-  "sit_6.png",
-  "sit_7.png",
-  "sit_8.png"
+  "sit_2.png"
  ],
  "sleep": [
   "sleep_0.png",
@@ -55,10 +55,10 @@
  "jump": [
   "jump_0.png",
   "jump_1.png",
-  "jump_2.png",
   "jump_3.png",
-  "jump_4.png",
   "jump_5.png",
+  "jump_2.png",
+  "jump_4.png",
   "jump_6.png",
   "jump_7.png"
  ],
